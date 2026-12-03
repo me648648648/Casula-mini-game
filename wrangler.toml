@@ -10,4 +10,4 @@ binding = "ASSETS"
 # 排行榜用的 KV，id 是你在后台建 game-scores 时得到的
 [[kv_namespaces]]
 binding = "SCORES"
-id = "c4ba9abd4a64f7786b2f079af60f560"
+id = "c4ba9adbd4a64f7786b2f079af60f560"
