@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05080c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>文字格斗游戏</title>
+<style>
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #05080c;
+  color: #d6e2f0;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Noto Sans Mono CJK SC", "Microsoft YaHei", monospace;
+  font-size: 15px;
+  line-height: 1.62;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.app {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  max-width: 760px;
+  margin: 0 auto;
+  background: #080c12;
+}
+
+/* ---------- 顶栏 ---------- */
+.bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  border-bottom: 1px solid #16202c;
+  background: rgba(8, 12, 17, 0.92);
+}
+
+.bar .name {
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: #6aa9e0;
+  white-space: nowrap;
+}
+.bar .name::before {
+  content: "▍";
+  color: #2f9e6b;
+  margin-right: 3px;
+}
+
+.restart {
+  font: inherit;
+  font-size: 12px;
+  color: #7f93a8;
+  background: transparent;
+  border: 1px solid #223042;
+  border-radius: 999px;
+  min-height: 30px;
+  padding: 0 12px;
+}
+
+/* ---------- 日志 ---------- */
+.screen {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 14px 28px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.screen::-webkit-scrollbar { width: 4px; }
+.screen::-webkit-scrollbar-thumb {
+  background: #1e2a38;
+  border-radius: 2px;
+}
+
+.line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 2px;
+  color: #c8d6e6;
+}
+.line-dim { color: #55677d; }
+.line-title { color: #f0c56d; font-weight: 600; }
+.line-prompt { color: #7fa6c8; margin-top: 10px; }
+.line-turn { color: #6aa9e0; margin-top: 12px; }
+.line-good { color: #56d99b; }
+.line-gold { color: #f0c56d; }
+.line-bad { color: #ef8080; }
+.line-bar { color: #9db3c9; }
+
+/* ---------- 输入区 ---------- */
+.dock {
+  flex: 0 0 auto;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #16202c;
+  background: #080c11;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px;
+  color: #e3edf8;
+  background: #0d141c;
+  border: 1px solid #1f2c3b;
+  border-radius: 10px;
+}
+input::placeholder { color: #47586c; }
+input:focus {
+  outline: none;
+  border-color: #3c7ab5;
+  box-shadow: 0 0 0 3px rgba(60, 122, 181, 0.15);
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  color: #dbe7f4;
+  background: #121b25;
+  border: 1px solid #223247;
+  border-radius: 10px;
+  min-height: 46px;
+  padding: 0 18px;
+  transition: background 0.12s, border-color 0.12s;
+}
+button:active { background: #1a2634; }
+
+.send {
+  flex: 0 0 auto;
+  background: #1b4f7a;
+  border-color: #2a6ea6;
+  color: #eaf4ff;
+  font-weight: 600;
+}
+.send:active { background: #226196; }
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.choices button {
+  width: 100%;
+  text-align: left;
+  padding: 0 16px;
+  background: #101821;
+  border-color: #1f2e3f;
+}
+.choices button:active {
+  background: #17222f;
+  border-color: #2d4a66;
+}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <span class="name">文字格斗游戏</span>
+    <button class="restart" id="restart" type="button">重来</button>
+  </header>
+  <main class="screen" id="screen"></main>
+  <footer class="dock" id="dock"></footer>
+</div>
+<script>
+'use strict';
+
+/*
+ * 文字格斗游戏 —— 核心逻辑，跟界面无关。
+ * io.say(text, cls)      往屏幕上打一行
+ * io.ask(text, kind, cfg) 问用户拿一个输入，返回 Promise<string>
+ *   kind = 'text' | 'number' | 'choice'
+ *   cfg.choice = [{ label, value }]
+ */
+function createGame(io) {
+  const users = [];
+  const banned = [];
+
+  const randInt = (n) => (n > 0 ? Math.floor(Math.random() * n) : 0);
+
+  function genCode() {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    let s = '';
+    for (let i = 0; i < 5; i++) s += letters[randInt(letters.length)];
+    return s;
+  }
+
+  function newChar(name, hp, atk, def) {
+    return { name, hp, maxHP: hp, atk, def, defending: false };
+  }
+
+  function takedamage(t, amount) {
+    let dmg = amount;
+    if (t.defending) {
+      dmg = Math.trunc(dmg / 2);
+      t.defending = false;
+    }
+    const cut = Math.trunc(dmg * (t.def / (t.def + 60)));
+    t.hp = Math.max(0, t.hp - (dmg - cut));
+  }
+
+  function heal(h) {
+    const gap = h.maxHP - h.hp;
+    if (gap <= 0) return 0;
+    const v = randInt(gap);
+    h.hp = Math.min(h.maxHP, h.hp + v);
+    return v;
+  }
+
+  function bar(c) {
+    const LEN = 20;
+    const full = Math.max(0, Math.min(LEN, Math.trunc((c.hp / c.maxHP) * LEN)));
+    let s = '';
+    for (let i = 0; i < LEN; i++) s += i < full ? '▉' : ' ';
+    return c.name + '[' + s + ']' + c.hp + '/' + c.maxHP;
+  }
+
+  function state(c, hp) {
+    return c.name + '[当前生命值: ' + hp + '攻击力: ' + c.atk + '防御: ' + c.def + ']';
+  }
+
+  function checkName(name) {
+    if (name.length > 16 || name.length < 3) return '用户名长度必须在3到16个字符之间，请重新输入';
+    if (name.indexOf(' ') >= 0) return '用户名不能包含空格，请重新输入';
+    if (!/^[a-zA-Z0-9]+$/.test(name)) return '用户名只能由字母和数字组成，请重新输入';
+    if (/^\d+$/.test(name)) return '用户名不能是纯数字，请重新输入';
+    return null;
+  }
+
+  function checkPassword(pw) {
+    if (pw.length > 8 || pw.length < 3) return '密码长度必须在3到8个字符之间，请重新输入';
+    if (pw.indexOf(' ') >= 0) return '密码不能包含空格，请重新输入';
+    if (!/^[a-zA-Z0-9]+$/.test(pw)) return '密码只能由字母和数字组成，请重新输入';
+    if (/^\d+$/.test(pw)) return '密码不能是纯数字，请重新输入';
+    return null;
+  }
+
+  async function doRegister() {
+    for (;;) {
+      const name = (await io.ask('请输入用户名', 'text', { placeholder: '3-16位字母或数字' })).trim();
+      if (users.some((u) => u.name === name)) {
+        io.say('用户名已存在，请重新输入', 'bad');
+        continue;
+      }
+      const nameErr = checkName(name);
+      if (nameErr) {
+        io.say(nameErr, 'bad');
+        continue;
+      }
+
+      const pw = await io.ask('请输入密码', 'text', { placeholder: '3-8位字母或数字', password: true });
+      const pwErr = checkPassword(pw);
+      if (pwErr) {
+        io.say(pwErr, 'bad');
+        continue;
+      }
+
+      const pw2 = await io.ask('请确认密码', 'text', { password: true });
+      if (pw !== pw2) {
+        io.say('密码不一致，请重新输入', 'bad');
+        continue;
+      }
+
+      const code = genCode();
+      io.say('验证码: ' + code, 'gold');
+      const input = (await io.ask('请输入验证码', 'text')).trim();
+      if (input !== code) {
+        io.say('验证码错误，请重新输入', 'bad');
+        continue;
+      }
+
+      users.push({ name, password: pw });
+      io.say('用户' + name + ',注册成功！', 'good');
+      return;
+    }
+  }
+
+  async function doLogin() {
+    for (let i = 1; i <= 3; i++) {
+      const username = (await io.ask('请输入用户名', 'text')).trim();
+
+      if (banned.indexOf(username) >= 0) {
+        io.say('用户名已锁定，请联系管理员', 'bad');
+        return null;
+      }
+      const u = users.find((x) => x.name === username);
+      if (!u) {
+        io.say('用户名不存在，请重新输入或注册', 'bad');
+        return null;
+      }
+
+      const pw = await io.ask('请输入密码', 'text', { password: true });
+      if (u.password !== pw) {
+        if (i < 3) io.say('密码错误，请重新输入.您还剩下' + (3 - i) + '次机会', 'bad');
+        else {
+          banned.push(username);
+          io.say('您的账号已经被锁定，请联系管理员', 'bad');
+          return null;
+        }
+        continue;
+      }
+
+      const code = genCode();
+      io.say('验证码: ' + code, 'gold');
+      const input = (await io.ask('请输入验证码', 'text')).trim();
+      if (input === code) {
+        io.say('用户' + username + ',登录成功!游戏启动~', 'good');
+        return u;
+      }
+      io.say('验证码错误，请重新输入', 'bad');
+    }
+    io.say('您的账号已经被锁定，请联系管理员', 'bad');
+    return null;
+  }
+
+  async function getPlayer() {
+    io.say('创建你的角色：');
+    let name = (await io.ask('给你的角色起个名字', 'text', { placeholder: '随便起' })).trim();
+    if (!name) name = '勇者';
+    io.say('你的角色名是：' + name);
+
+    const labels = ['生命值 (每点+10 HP)', '攻击力 (每点+2 ATK)', '防御力 (每点+1 DEF)'];
+    const short = ['生命值', '攻击力', '防御力'];
+    const value = [0, 0, 0];
+    let left = 20;
+
+    io.say('请分配属性点(共20点)');
+    labels.forEach((l, i) => io.say((i + 1) + '. ' + l));
+
+    for (let i = 0; i < 3; i++) {
+      io.say('分配点数到 ' + labels[i] + '（剩余点数：' + left + '）');
+      const raw = await io.ask('给' + short[i] + '分几点？', 'number', { max: left });
+      let p = parseInt(raw, 10);
+      if (isNaN(p) || p < 0) {
+        io.say('无效输入！默认分配0点', 'bad');
+        p = 0;
+      } else if (p > left) {
+        io.say('属性点不足！剩余属性点全部分配到 ' + labels[i], 'bad');
+        p = left;
+      }
+      left -= p;
+      value[i] = p;
+    }
+
+    const hero = newChar(name, 100 + value[0] * 10, 10 + value[1] * 2, value[2] * 1);
+    io.say('角色创建成功！', 'good');
+    io.say('初始属性为：' + state(hero, hero.maxHP));
+    io.say('拥有的技能：普通攻击, 强力一击, 生命汲取');
+    return hero;
+  }
+
+  function getEnemy(cnt) {
+    const pool = [
+      { name: '初级战士', hp: 80, atk: 15, def: 10, skill: '猛击' },
+      { name: '敏捷刺客', hp: 60, atk: 20, def: 5, skill: '快速攻击' },
+      { name: '重装坦克', hp: 120, atk: 10, def: 20, skill: '防御姿态' },
+      { name: '神秘法师', hp: 70, atk: 25, def: 8, skill: '火球术' }
+    ];
+    const e = pool[randInt(pool.length)];
+    const enemy = newChar(e.name, e.hp, e.atk, e.def);
+    enemy.skill = e.skill;
+
+    if (cnt !== 1) {
+      enemy.atk += 20;
+      enemy.def += 10;
+      enemy.maxHP += 50;
+      enemy.hp = enemy.maxHP;
+      enemy.defending = false;
+    }
+    return enemy;
+  }
+
+  async function playertime(hero, enemy) {
+    io.say('=======你的回合=======', 'turn');
+    const choice = await io.ask('选择行动', 'choice', {
+      choice: [
+        { label: '1  普通攻击', value: '1' },
+        { label: '2  强力一击（消耗10HP）', value: '2' },
+        { label: '3  生命汲取（消耗10HP）', value: '3' }
+      ]
+    });
+
+    if (choice === '1') {
+      const d = randInt(hero.atk);
+      takedamage(enemy, d);
+      io.say(hero.name + ' 使用普通攻击对 ' + enemy.name + '造成了 ' + d + ' 点伤害！');
+      return;
+    }
+
+    if (choice === '2') {
+      if (hero.hp < 10) {
+        io.say('你的HP不足10点，无法使用强力一击！', 'bad');
+        return;
+      }
+      const base = randInt(hero.atk);
+      const d = Math.trunc(base * 1.8);
+      takedamage(enemy, d);
+      hero.hp -= 10;
+      io.say(hero.name + ' 使用强力一击对 ' + enemy.name + '造成了 ' + d + ' 点伤害！');
+      io.say(hero.name + ' 使用强力一击消耗了10点HP！', 'dim');
+      return;
+    }
+
+    if (choice === '3') {
+      if (hero.hp < 10) {
+        io.say('你的HP不足10点，无法使用生命汲取！', 'bad');
+        return;
+      }
+      hero.hp -= 10;
+      io.say(hero.name + ' 使用生命汲取消耗了10点HP！', 'dim');
+      const h = heal(hero);
+      io.say(hero.name + ' 使用生命汲取恢复了 ' + h + ' 点HP！');
+    }
+  }
+
+  async function enemytime(hero, enemy) {
+    io.say('=======敌人回合=======', 'turn');
+    const r = randInt(2);
+
+    if (enemy.skill === '防御姿态' && r === 1) {
+      enemy.defending = true;
+      io.say(enemy.name + ' 使用了防御姿态！');
+      return;
+    }
+
+    const d = randInt(enemy.atk);
+    takedamage(hero, d);
+    if (r === 0) {
+      io.say(enemy.name + ' 使用 ' + enemy.skill + ' 对 ' + hero.name + '造成了 ' + d + ' 点伤害！');
+    } else {
+      io.say(enemy.name + ' 使用了' + enemy.skill + '技能！对' + hero.name + '造成了' + d + '点伤害！');
+    }
+  }
+
+  function addPlayerState(hero, cnt) {
+    if (cnt % 3 !== 0) return;
+    hero.maxHP += 30;
+    hero.hp += 30;
+    hero.atk += 5;
+    hero.def += 3;
+    io.say('恭喜！你获得了属性提升！', 'good');
+    io.say('生命值 +30, 攻击力 +5,防御力 +3', 'good');
+    io.say('当前属性：' + hero.name + '[当前生命' + hero.hp + '，攻击：' + hero.atk + '，防御：' + hero.def + ']');
+  }
+
+  async function startgame(playerName) {
+    io.say('------------------------------------------------------', 'dim');
+    io.say('---------' + playerName + '欢迎来到文字格斗游戏---------', 'gold');
+    io.say('------------------------------------------------------', 'dim');
+
+    const hero = await getPlayer();
+    io.say('');
+
+    let cnt = 1;
+    while (hero.hp > 0) {
+      const enemy = getEnemy(cnt);
+      io.say('----------------------------', 'dim');
+      io.say('第 ' + cnt + ' 场战斗开始！对手：' + enemy.name, 'title');
+      io.say('我方属性：' + state(hero, hero.hp));
+      io.say('敌方属性：' + state(enemy, enemy.maxHP));
+
+      while (enemy.hp > 0 && hero.hp > 0) {
+        io.say(bar(hero), 'bar');
+        io.say(bar(enemy), 'bar');
+        await playertime(hero, enemy);
+        if (enemy.hp <= 0) break;
+        await enemytime(hero, enemy);
+      }
+
+      if (hero.hp > 0) {
+        io.say('你击败了' + enemy.name + '!', 'good');
+        const h = heal(hero);
+        io.say('战斗结束！你恢复了' + h + '点生命值！', 'good');
+        io.say('当前胜场' + cnt, 'gold');
+        io.say('---------------------------', 'dim');
+
+        const c = await io.ask('是否进行下一场战斗？', 'choice', {
+          choice: [
+            { label: '继续下一场', value: 'y' },
+            { label: '不打了，结束', value: 'n' }
+          ]
+        });
+        if (c !== 'y') {
+          await endGame(playerName, cnt);
+          return;
+        }
+        addPlayerState(hero, cnt);
+        cnt++;
+      } else {
+        await endGame(playerName, cnt - 1);
+        return;
+      }
+    }
+  }
+
+  async function endGame(playerName, wins) {
+    io.say('游戏结束！', 'dim');
+    io.say('总胜场:' + wins, 'gold');
+    io.say('感谢游玩文字格斗游戏！');
+
+    if (!io.reportScore) return;
+    const rank = await io.reportScore(playerName, wins);
+    if (rank) {
+      io.say('成绩已上传，你目前排第 ' + rank + ' 名。', 'good');
+    }
+  }
+
+  async function showBoard() {
+    io.say('--------胜场排行榜--------', 'dim');
+    if (!io.fetchBoard) {
+      io.say('排行榜还没开通。', 'bad');
+      return;
+    }
+    const rows = await io.fetchBoard();
+    if (!rows) {
+      io.say('排行榜暂时连不上，稍后再试。', 'bad');
+      return;
+    }
+    if (!rows.length) {
+      io.say('还没有人上榜，快去打一局。', 'dim');
+      return;
+    }
+    const medal = ['第1名', '第2名', '第3名', '第4名', '第5名'];
+    rows.forEach((r, i) => {
+      io.say((medal[i] || '') + '  ' + r.name + '   ' + r.wins + ' 胜', i === 0 ? 'gold' : '');
+    });
+  }
+
+  async function run() {
+    for (;;) {
+      io.say('----------------------------', 'dim');
+      io.say('------欢迎来到文字格斗游戏-----', 'title');
+      io.say('----------------------------', 'dim');
+
+      const c = await io.ask('请选择操作', 'choice', {
+        choice: [
+          { label: '1  登录', value: '1' },
+          { label: '2  注册', value: '2' },
+          { label: '3  排行榜', value: '3' },
+          { label: '4  退出', value: '4' }
+        ]
+      });
+
+      if (c === '1') {
+        io.say('--------登录页面--------', 'dim');
+        const u = await doLogin();
+        if (u) await startgame(u.name);
+      } else if (c === '2') {
+        io.say('--------注册页面--------', 'dim');
+        await doRegister();
+      } else if (c === '3') {
+        await showBoard();
+      } else {
+        io.say('退出游戏，刷新页面可以重新开始。', 'dim');
+        return;
+      }
+    }
+  }
+
+  return { run };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { createGame };
+}
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  var screenEl = document.getElementById('screen');
+  var dockEl = document.getElementById('dock');
+  var restartEl = document.getElementById('restart');
+
+  function scrollToEnd() {
+    screenEl.scrollTop = screenEl.scrollHeight;
+  }
+
+  function say(text, cls) {
+    var el = document.createElement('div');
+    el.className = 'line' + (cls ? ' line-' + cls : '');
+    el.textContent = text;
+    screenEl.appendChild(el);
+    scrollToEnd();
+  }
+
+  function clearDock() {
+    dockEl.innerHTML = '';
+  }
+
+  function ask(text, kind, cfg) {
+    return new Promise(function (resolve) {
+      if (text) say(text, 'prompt');
+      clearDock();
+
+      function finish(value) {
+        clearDock();
+        resolve(value);
+      }
+
+      if (kind === 'choice') {
+        var box = document.createElement('div');
+        box.className = 'choices';
+        (cfg && cfg.choice ? cfg.choice : []).forEach(function (opt) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = opt.label;
+          b.addEventListener('click', function () { finish(opt.value); });
+          box.appendChild(b);
+        });
+        dockEl.appendChild(box);
+      } else {
+        var row = document.createElement('div');
+        row.className = 'row';
+
+        var input = document.createElement('input');
+        if (kind === 'number') {
+          input.type = 'tel';
+          input.inputMode = 'numeric';
+        } else if (cfg && cfg.password) {
+          input.type = 'password';
+        } else {
+          input.type = 'text';
+        }
+        input.autocomplete = 'off';
+        input.autocapitalize = 'off';
+        input.spellcheck = false;
+        if (cfg && cfg.placeholder) input.placeholder = cfg.placeholder;
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'send';
+        btn.textContent = '确定';
+
+        function submit() {
+          finish(input.value);
+        }
+
+        btn.addEventListener('click', submit);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submit();
+          }
+        });
+
+        row.appendChild(input);
+        row.appendChild(btn);
+        dockEl.appendChild(row);
+
+        setTimeout(function () {
+          try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+        }, 40);
+      }
+
+      scrollToEnd();
+    });
+  }
+
+  restartEl.addEventListener('click', function () {
+    if (window.confirm('重新开始？当前的账号和进度都会清空。')) {
+      window.location.reload();
+    }
+  });
+
+  window.addEventListener('resize', function () {
+    scrollToEnd();
+  });
+
+  var API = '/api/leaderboard';
+
+  function fetchBoard() {
+    return fetch(API, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d && Array.isArray(d.board) ? d.board : null; })
+      .catch(function () { return null; });
+  }
+
+  function reportScore(name, wins) {
+    return fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, wins: wins })
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d && d.rank ? d.rank : 0; })
+      .catch(function () { return 0; });
+  }
+
+  var game = createGame({
+    say: say,
+    ask: ask,
+    fetchBoard: fetchBoard,
+    reportScore: reportScore
+  });
+
+  window.addEventListener('error', function (e) {
+    say('出错了：' + (e.message || e), 'bad');
+  });
+
+  game.run().catch(function (err) {
+    say('出错了：' + (err && err.message ? err.message : err), 'bad');
+  });
+})();
+
+</script>
+</body>
+</html>

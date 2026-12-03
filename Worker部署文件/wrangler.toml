@@ -1,0 +1,13 @@
+name = "casula-mini-game"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# 静态文件放在 public 目录，绑定名 ASSETS（worker.js 里就是用这个名字取的）
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# 排行榜用的 KV，id 是你在后台建 game-scores 时得到的
+[[kv_namespaces]]
+binding = "SCORES"
+id = "c4ba9abd4a64f7786b2f079af60f560"
